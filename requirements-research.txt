@@ -1,0 +1,8 @@
+# Python 3.13，独立研究引擎及合成数据测试所需
+pandas>=2.3,<4
+numpy>=2.2,<3
+pyarrow>=20,<27
+pandas-market-calendars==5.5.0
+alpaca-py==0.44.0
+pytest>=8,<10
+

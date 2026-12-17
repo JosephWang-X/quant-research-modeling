@@ -1,0 +1,113 @@
+{
+  "period": {
+    "start": "2024-01-02",
+    "end_inclusive": "2026-09-30",
+    "sessions": 689
+  },
+  "feed": "SIP split-adjusted",
+  "scope": "observed historical backtest, closed trades",
+  "metrics": {
+    "STR-01": {
+      "sessions": 689,
+      "initial_cash": 100000,
+      "final_value": 101205.97876144998,
+      "total_return": 0.012059787614499884,
+      "annualized_return": 0.004379310132076597,
+      "max_drawdown": -0.014361756476713006,
+      "avg_market_exposure": 0.025699678811807517,
+      "sharpe_rf0": 0.3639045174076368,
+      "trades": 16,
+      "total_fees": 85.12
+    },
+    "STR-02": {
+      "sessions": 689,
+      "initial_cash": 100000,
+      "final_value": 86311.22792445397,
+      "total_return": -0.1368877207554603,
+      "annualized_return": -0.05224695330509821,
+      "max_drawdown": -0.18745399771030502,
+      "avg_market_exposure": 0.3095898573114992,
+      "sharpe_rf0": -0.9490959652309668,
+      "trades": 543,
+      "total_fees": 3585.15
+    },
+    "BASE-03": {
+      "sessions": 689,
+      "initial_cash": 100000,
+      "final_value": 102838.30004987663,
+      "total_return": 0.02838300049876641,
+      "annualized_return": 0.010254309665437722,
+      "max_drawdown": -0.042845165073317926,
+      "avg_market_exposure": 0.17979171865832488,
+      "sharpe_rf0": 0.29498350828611053,
+      "trades": 171,
+      "total_fees": 812.68
+    },
+    "matched_control": {
+      "sessions": 689,
+      "initial_cash": 100000.0,
+      "final_value": 104793.07054797665,
+      "total_return": 0.04793070547976641,
+      "annualized_return": 0.01721240167361593,
+      "max_drawdown": -0.02856982032622979,
+      "avg_market_exposure": 0.17759209004626655,
+      "sharpe_rf0": 0.4984886991474644,
+      "trades": 163,
+      "total_fees": 780.47
+    },
+    "STR-03": {
+      "sessions": 689,
+      "initial_cash": 100000.0,
+      "final_value": 101826.90772048039,
+      "total_return": 0.018269077204803974,
+      "annualized_return": 0.006621185063766077,
+      "max_drawdown": -0.0250584221757999,
+      "avg_market_exposure": 0.09340745515152526,
+      "sharpe_rf0": 0.28509429542126086,
+      "trades": 88,
+      "total_fees": 384.81
+    }
+  },
+  "str03_annual": {
+    "matched_control": {
+      "2024": {
+        "return": 0.03847913225932609,
+        "exposure": 0.2114894307232963,
+        "closed_trades": 59
+      },
+      "2025": {
+        "return": 0.020375760528971165,
+        "exposure": 0.16993712548118328,
+        "closed_trades": 52
+      },
+      "2026": {
+        "return": -0.01104926264316819,
+        "exposure": 0.14214616111931108,
+        "closed_trades": 52
+      }
+    },
+    "str03": {
+      "2024": {
+        "return": 0.011533985610750808,
+        "exposure": 0.1281761350017027,
+        "closed_trades": 38
+      },
+      "2025": {
+        "return": 0.0015504885221955256,
+        "exposure": 0.0851575921815133,
+        "closed_trades": 32
+      },
+      "2026": {
+        "return": 0.005099899059145319,
+        "exposure": 0.05758263386948399,
+        "closed_trades": 18
+      }
+    }
+  },
+  "str03_exposure_diagnostic": {
+    "scaled_control_return": 0.025374109974705572,
+    "scaled_control_max_drawdown": -0.01506689941501782,
+    "exposure_ratio": 0.5259663036072756,
+    "diagnostic_only": true
+  }
+}

@@ -1,0 +1,507 @@
+diff --git a/freqtrade/exchange/alpacastocks.py b/freqtrade/exchange/alpacastocks.py
+index 781fec4..9c31d8b 100644
+--- a/freqtrade/exchange/alpacastocks.py
++++ b/freqtrade/exchange/alpacastocks.py
+@@ -49,6 +49,7 @@ from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+ from alpaca.trading.client import TradingClient
+ from alpaca.trading.enums import (
+     AssetClass,
++    AssetExchange,
+     AssetStatus,
+     OrderSide,
+     QueryOrderStatus,
+@@ -79,6 +80,30 @@ from freqtrade.exchange.stockexchange import Stockexchange
+ logger = logging.getLogger(__name__)
+ 
+ 
++def _ensure_asset_exchange_compat() -> None:
++    """补齐 alpaca-py 未收录的交易所代码，避免全量资产校验整批失败。
++
++    Alpaca 会启用新的交易所代码（例如 TXSE），而 alpaca-py 的
++    AssetExchange 枚举是静态的；get_all_assets() 对全量资产做 pydantic
++    校验时，任一未知代码都会让整个请求抛 ValidationError。
++    """
++    if getattr(AssetExchange, "_freqtrade_dynamic_missing", False):
++        return
++
++    def _missing_(cls, value):
++        if isinstance(value, str) and value:
++            member = str.__new__(cls, value)
++            member._name_ = value.upper()
++            member._value_ = value
++            cls._value2member_map_[value] = member
++            cls._member_map_[member._name_] = member
++            return member
++        return None
++
++    AssetExchange._missing_ = classmethod(_missing_)
++    AssetExchange._freqtrade_dynamic_missing = True
++
++
+ class Alpacastocks(Stockexchange):
+     """Freqtrade adapter for Alpaca US equities."""
+ 
+@@ -226,8 +251,16 @@ class Alpacastocks(Stockexchange):
+ 
+         self.key = exchange_conf.get("key")
+         self.secret = exchange_conf.get("secret")
++        # 离线回测补丁：backtest 模式允许缺少凭据，仅用白名单构建最小市场；
++        # dry-run/live 仍要求真实凭据。
++        self._offline_backtest = config.get("runmode") == "backtest" and (
++            not self.key or not self.secret
++        )
+         if not self.key or not self.secret:
+-            raise ConfigurationError("Alpaca API key and secret are required for alpacastocks.")
++            if not self._offline_backtest:
++                raise ConfigurationError("Alpaca API key and secret are required for alpacastocks.")
++            self.key = "offline-backtest"
++            self.secret = "offline-backtest"
+ 
+         self.data_feed = self._parse_data_feed(
+             exchange_conf.get("data_feed", exchange_conf.get("feed", "iex"))
+@@ -266,6 +299,9 @@ class Alpacastocks(Stockexchange):
+ 
+         self._market_open_cache: tuple[bool, float, float] | None = None
+ 
++        # 兼容补丁：Alpaca 新增交易所代码时动态扩展枚举，避免资产列表整批失败
++        _ensure_asset_exchange_compat()
++
+         # Alpaca's trading client works against either paper or live endpoints.
+         self.trading_client = TradingClient(self.key, self.secret, paper=self.dry_run)
+         self.data_client = StockHistoricalDataClient(self.key, self.secret)
+@@ -417,9 +453,97 @@ class Alpacastocks(Stockexchange):
+     def reload_markets(self, force: bool = True, *, load_leverage_tiers: bool = False) -> None:
+         """Reload Alpaca asset metadata, honoring explicit force requests."""
+         del load_leverage_tiers
+-        self.get_markets(reload=force)
++        if getattr(self, "_offline_backtest", False):
++            self._markets = self._build_offline_markets()
++            return
++        self._load_markets(reload=force)
++
++    def _build_offline_markets(self) -> dict[str, dict[str, Any]]:
++        """离线回测用的最小市场定义，只覆盖配置白名单。"""
++        pairs = self.config.get("exchange", {}).get("pair_whitelist", [])
++        markets: dict[str, dict[str, Any]] = {}
++        for pair in pairs:
++            symbol = pair.split("/")[0]
++            markets[pair] = {
++                "id": pair,
++                "symbol": pair,
++                "base": symbol,
++                "quote": "USD",
++                "spot": True,
++                "tradable": True,
++                "margin": False,
++                "active": True,
++                "maker": 0.0,
++                "taker": 0.0,
++                "info": {"offline_backtest": True},
++                "precision": {"amount": 1e-9, "price": 0.01},
++                "limits": {
++                    "amount": {"min": 1e-9, "max": None},
++                    "price": {"min": 0.01, "max": None},
++                    "cost": {"min": 1.0, "max": None},
++                },
++                "future": False,
++                "swap": False,
++                "option": False,
++                "linear": False,
++                "inverse": False,
++                "contractSize": 1.0,
++                "market_type": "spot",
++            }
++        return markets
+ 
+     def get_markets(
++        self,
++        base_currencies: list[str] | None = None,
++        quote_currencies: list[str] | None = None,
++        spot_only: bool = False,
++        margin_only: bool = False,
++        futures_only: bool = False,
++        tradable_only: bool = False,
++        active_only: bool = False,
++        params: dict | None = None,
++        reload: bool = False,
++    ) -> dict[str, dict[str, Any]]:
++        """返回市场定义，并支持基类的 base/quote 等过滤参数。"""
++        markets = self._load_markets(
++            reload=reload,
++            params=params,
++            tradable_only=tradable_only,
++            active_only=active_only,
++        )
++        if base_currencies:
++            markets = {k: v for k, v in markets.items() if v["base"] in base_currencies}
++        if quote_currencies:
++            markets = {k: v for k, v in markets.items() if v["quote"] in quote_currencies}
++        if spot_only:
++            markets = {k: v for k, v in markets.items() if v.get("spot")}
++        if margin_only:
++            markets = {k: v for k, v in markets.items() if v.get("margin")}
++        if futures_only:
++            markets = {k: v for k, v in markets.items() if v.get("future")}
++        return markets
++
++    def get_tickers(
++        self,
++        symbols: list[str] | None = None,
++        *,
++        cached: bool = False,
++        market_type: Any | None = None,
++    ) -> dict[str, dict[str, Any]]:
++        """兼容基类的行情快照入口，委托给 fetch_tickers。"""
++        del cached, market_type
++        return self.fetch_tickers(symbols)
++
++    def market_is_spot(self, market: dict[str, Any]) -> bool:
++        return bool(market.get("spot"))
++
++    def market_is_margin(self, market: dict[str, Any]) -> bool:
++        return bool(market.get("margin"))
++
++    def market_is_future(self, market: dict[str, Any]) -> bool:
++        return bool(market.get("future"))
++
++    def _load_markets(
+         self,
+         reload: bool = False,
+         params: dict | None = None,
+diff --git a/freqtrade/optimize/backtesting.py b/freqtrade/optimize/backtesting.py
+index ec5b539..7a6e977 100644
+--- a/freqtrade/optimize/backtesting.py
++++ b/freqtrade/optimize/backtesting.py
+@@ -7,10 +7,12 @@ This module contains the backtesting logic
+ from __future__ import annotations
+ 
+ import logging
++import math
+ from collections import defaultdict
+ from contextlib import nullcontext
+ from copy import deepcopy
+-from datetime import datetime, timedelta
++from datetime import datetime, time as dt_time, timedelta
++from decimal import ROUND_HALF_UP, Decimal
+ from typing import TYPE_CHECKING
+ 
+ from numpy import isnan, nan
+@@ -90,6 +92,74 @@ if TYPE_CHECKING:
+ 
+ logger = logging.getLogger(__name__)
+ 
++
++def stock_session_open(timestamp) -> datetime:
++    """把股票日线 bar 标签映射为纽约 session 开盘时刻（09:30 ET，自动处理夏令时）。"""
++    import pandas as pd
++
++    ts = pd.Timestamp(timestamp)
++    if ts.tzinfo is None:
++        ts = ts.tz_localize("UTC")
++    session = ts.tz_convert("America/New_York").date()
++    return (
++        pd.Timestamp.combine(session, dt_time(9, 30))
++        .tz_localize("America/New_York")
++        .tz_convert("UTC")
++        .to_pydatetime()
++    )
++
++
++def market_order_fills(rate: float, row: tuple, order_type: str | None) -> bool:
++    """市价单按研究模型无条件成交；限价单仍要求价格落在历史区间内。"""
++    if str(order_type or "").lower() == "market":
++        return True
++    return row[LOW_IDX] <= rate <= row[HIGH_IDX]
++
++
++def _round_cent(value: float) -> float:
++    """费用四舍五入到分，固定使用 ROUND_HALF_UP。"""
++    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
++
++
++def research_entry_amounts(
++    stake_amount: float,
++    price: float,
++    fee_pct: float,
++    fee_min: float,
++    amount_precision: float,
++    leverage: float = 1.0,
++) -> tuple[float, float, float]:
++    """求满足 N + max(m, f×N) ≤ B 的最大可投资金额，并按实际成交额计费。
++
++    百分比费用主导时 N = B/(1+f)；最低费用主导时 N = B-m。
++    数量按 amount_precision 向下取整后，按实际成交额重算费用并再次检查预算。
++    """
++    if stake_amount <= 0 or price <= 0 or amount_precision <= 0:
++        return 0.0, 0.0, 0.0
++    if stake_amount * fee_pct >= fee_min * (1 + fee_pct):
++        investable = stake_amount / (1 + fee_pct)
++    else:
++        investable = stake_amount - fee_min
++    if investable <= 0:
++        return 0.0, 0.0, 0.0
++
++    amount = math.floor(investable / price * leverage / amount_precision) * amount_precision
++    if amount <= 0:
++        return 0.0, 0.0, 0.0
++
++    for _ in range(3):
++        notional = amount * price / leverage
++        fee = _round_cent(max(fee_min, notional * fee_pct))
++        if notional + fee <= stake_amount + 1e-9:
++            return amount, notional, fee
++        max_notional = stake_amount - fee
++        if max_notional <= 0:
++            break
++        amount = (
++            math.floor(max_notional / price * leverage / amount_precision) * amount_precision
++        )
++    return 0.0, 0.0, 0.0
++
+ # Indexes for backtest tuples
+ DATE_IDX = 0
+ OPEN_IDX = 1
+@@ -279,6 +349,23 @@ class Backtesting:
+             ]
+             self.fee = max(fee for fee in fees if fee is not None)
+             self.log_once(f"Using fee {self.fee:.4%} - worst case fee from exchange (lowest tier).")
++        # 研究成本模型：每边百分比费用、逐单最低费用与不利滑点。
++        self.research_cost_model = bool(self.config.get("research_cost_model", False))
++        self.research_fee_pct = float(self.config.get("research_fee_pct", 0.0005))
++        self.research_fee_min = float(self.config.get("research_fee_min", 0.20))
++        self.research_slippage_bps = float(self.config.get("research_slippage_bps", 5.0))
++        if self.research_cost_model:
++            self.log_once(
++                f"Research cost model: fee={self.research_fee_pct:.4%}, "
++                f"min={self.research_fee_min}, slippage={self.research_slippage_bps} bps."
++            )
++
++    def _research_slippage_rate(self, rate: float, side: str) -> float:
++        """按方向施加不利滑点；side 为 buy 或 sell。"""
++        if not getattr(self, "research_cost_model", False):
++            return rate
++        bps = self.research_slippage_bps / 10000.0
++        return rate * (1 + bps) if side == "buy" else rate * (1 - bps)
+ 
+     @staticmethod
+     def cleanup():
+@@ -368,6 +455,7 @@ class Backtesting:
+             timerange=self.timerange,
+             startup_candles=self.required_startup,
+             fail_without_data=True,
++            fill_up_missing=False,
+             data_format=self.config["dataformat_ohlcv"],
+             candle_type=self.config.get("candle_type_def", CandleType.SPOT),
+         )
+@@ -612,7 +700,9 @@ class Backtesting:
+             if stoploss_value < row[LOW_IDX]:
+                 return row[OPEN_IDX]
+         else:
+-            if stoploss_value > row[HIGH_IDX]:
++            # 开盘已跌破保护价时，止损只能在开盘价成交；
++            # 保护价高于整根最高价时同样退回开盘价。
++            if row[OPEN_IDX] < stoploss_value or stoploss_value > row[HIGH_IDX]:
+                 return row[OPEN_IDX]
+ 
+         # Special case: trailing triggers within same candle as trade opened. Assume most
+@@ -788,9 +878,19 @@ class Backtesting:
+ 
+         return trade
+ 
+-    def _get_order_filled(self, rate: float, row: tuple) -> bool:
+-        """Rate is within candle, therefore filled"""
+-        return row[LOW_IDX] <= rate <= row[HIGH_IDX]
++    def _get_order_filled(self, rate: float, row: tuple, order_type: str | None = "limit") -> bool:
++        """市价单按模型成交；限价单要求价格落在 K 线区间内。"""
++        return market_order_fills(rate, row, order_type)
++
++    def _row_event_time(self, row) -> datetime:
++        """返回当前 bar 对应的模拟事件时间。
++
++        股票日线（未启用 detail）取纽约 session 开盘；其他情况取 bar 自身时间。
++        """
++        ts = row[DATE_IDX]
++        if self._exchange_name == "alpacastocks" and not self.timeframe_detail:
++            return stock_session_open(ts)
++        return ts.to_pydatetime() if hasattr(ts, "to_pydatetime") else ts
+ 
+     def _call_adjust_stop(self, current_date: datetime, trade: LocalTrade, current_rate: float):
+         profit = trade.calc_profit_ratio(current_rate)
+@@ -810,8 +910,8 @@ class Backtesting:
+         Check if an order is open and if it should've filled.
+         :return: True if the order filled.
+         """
+-        if order and self._get_order_filled(order.ft_price, row):
+-            order.close_bt_order(current_date, trade)
++        if order and self._get_order_filled(order.ft_price, row, order.order_type):
++            order.close_bt_order(self._row_event_time(row), trade)
+             self._run_funding_fees(trade, current_date, force=True)
+             strategy_safe_wrapper(self.strategy.order_filled, supress_error=True)(
+                 pair=trade.pair,
+@@ -848,7 +948,7 @@ class Backtesting:
+             if sub_trade:
+                 trade.recalc_trade_from_orders()
+             else:
+-                trade.close_date = current_time
++                trade.close_date = self._row_event_time(row)
+                 trade.close(order.ft_price, show_msg=False)
+ 
+                 LocalTrade.close_bt_trade(trade)
+@@ -864,7 +964,7 @@ class Backtesting:
+         amount: float | None = None,
+     ) -> LocalTrade | None:
+         if exit_.exit_flag:
+-            trade.close_date = current_time
++            trade.close_date = self._row_event_time(row)
+             exit_reason = exit_.exit_reason
+             amount_ = amount if amount is not None else trade.amount
+             trade_dur = int((trade.close_date_utc - trade.open_date_utc).total_seconds() // 60)
+@@ -942,8 +1042,9 @@ class Backtesting:
+         exit_reason: str | None,
+     ) -> LocalTrade | None:
+         self.order_id_counter += 1
+-        exit_candle_time = sell_row[DATE_IDX].to_pydatetime()
++        exit_candle_time = self._row_event_time(sell_row)
+         order_type = self.strategy.order_types["exit"]
++        close_rate = self._research_slippage_rate(close_rate, "sell")
+         close_rate = price_to_precision(
+             close_rate, trade.price_precision, trade.precision_mode_price
+         )
+@@ -951,6 +1052,13 @@ class Backtesting:
+         amount = amount_to_contract_precision(
+             amount or trade.amount, trade.amount_precision, self.precision_mode, trade.contract_size
+         )
++        if getattr(self, "research_cost_model", False):
++            exit_notional = amount * close_rate
++            if exit_notional > 0:
++                fee_abs = _round_cent(
++                    max(self.research_fee_min, exit_notional * self.research_fee_pct)
++                )
++                trade.fee_close = fee_abs / exit_notional
+ 
+         if self.handle_similar_order(trade, close_rate, amount, trade.exit_side, exit_candle_time):
+             return None
+@@ -974,7 +1082,7 @@ class Backtesting:
+             amount=amount,
+             filled=0,
+             remaining=amount,
+-            cost=amount * close_rate * (1 + self.fee),
++            cost=amount * close_rate * (1 + trade.fee_close),
+             ft_order_tag=exit_reason,
+         )
+         order._trade_bt = trade
+@@ -1140,7 +1248,7 @@ class Backtesting:
+         :param requested_stake: Stake amount for adjusted orders (`adjust_entry_price`).
+         """
+ 
+-        current_time = row[DATE_IDX].to_pydatetime()
++        current_time = self._row_event_time(row)
+         entry_tag = entry_tag1 or (row[ENTER_TAG_IDX] if len(row) >= ENTER_TAG_IDX + 1 else None)
+         # let's call the custom entry price, using the open price as default price
+         order_type = self.strategy.order_types["entry"]
+@@ -1167,6 +1275,7 @@ class Backtesting:
+ 
+         # replace proposed rate if another rate was requested
+         propose_rate = requested_rate if requested_rate else propose_rate
++        propose_rate = self._research_slippage_rate(propose_rate, "buy")
+         stake_amount = requested_stake if requested_stake else stake_amount
+ 
+         if not stake_amount:
+@@ -1178,18 +1287,31 @@ class Backtesting:
+         if stake_amount and (not min_stake_amount or stake_amount >= min_stake_amount):
+             self.order_id_counter += 1
+             base_currency = self.exchange.get_pair_base_currency(pair)
+-            amount_p = (stake_amount / propose_rate) * leverage
+-
+             contract_size = self.exchange.get_contract_size(pair)
+             precision_amount = self.exchange.get_precision_amount(pair)
+-            amount = amount_to_contract_precision(
+-                amount_p, precision_amount, self.precision_mode, contract_size
+-            )
+-            if not amount:
+-                # No amount left after truncating to precision.
+-                return trade
+-            # Backcalculate actual stake amount.
+-            stake_amount = amount * propose_rate / leverage
++            research_fee_abs = None
++            if getattr(self, "research_cost_model", False):
++                # 按实际成交额计费：数量取整后重算费用，并再次检查预算
++                amount, stake_amount, research_fee_abs = research_entry_amounts(
++                    stake_amount,
++                    propose_rate,
++                    self.research_fee_pct,
++                    self.research_fee_min,
++                    precision_amount,
++                    leverage,
++                )
++                if amount <= 0:
++                    return trade
++            else:
++                amount_p = (stake_amount / propose_rate) * leverage
++                amount = amount_to_contract_precision(
++                    amount_p, precision_amount, self.precision_mode, contract_size
++                )
++                if not amount:
++                    # No amount left after truncating to precision.
++                    return trade
++                # Backcalculate actual stake amount.
++                stake_amount = amount * propose_rate / leverage
+ 
+             # Confirm trade entry:
+             if not pos_adjust and not strategy_safe_wrapper(
+@@ -1242,6 +1364,8 @@ class Backtesting:
+                     orders=[],
+                 )
+                 LocalTrade.add_bt_trade(trade)
++                if self.research_cost_model and research_fee_abs is not None:
++                    trade.fee_open = research_fee_abs / trade.stake_amount
+             elif self.handle_similar_order(
+                 trade, propose_rate, amount, trade.entry_side, current_time
+             ):
+@@ -1269,7 +1393,7 @@ class Backtesting:
+                 amount=amount,
+                 filled=0,
+                 remaining=amount,
+-                cost=amount * propose_rate * (1 + self.fee),
++                cost=amount * propose_rate * (1 + trade.fee_open),
+                 ft_order_tag=entry_tag,
+             )
+             order._trade_bt = trade
+@@ -1534,13 +1658,15 @@ class Backtesting:
+         Backtesting processing for one candle/pair.
+         """
+         exiting_dir: LongShort | None = None
++        # 事件时间与当前 bar 的 session 对齐，避免全局固定时钟写入交易记录
++        event_time = self._row_event_time(row)
+         if not self._position_stacking and len(LocalTrade.bt_trades_open_pp[pair]) > 0:
+             # position_stacking not supported for now.
+             exiting_dir = "short" if LocalTrade.bt_trades_open_pp[pair][0].is_short else "long"
+ 
+         for t in list(LocalTrade.bt_trades_open_pp[pair]):
+             # 1. Manage currently open orders of active trades
+-            if self.manage_open_orders(t, current_time, row):
++            if self.manage_open_orders(t, event_time, row):
+                 # Remove trade (initial open order never filled)
+                 LocalTrade.remove_bt_trade(t)
+                 self.wallets.update()
+@@ -1566,17 +1692,17 @@ class Backtesting:
+         for trade in list(LocalTrade.bt_trades_open_pp[pair]):
+             # 3. Process entry orders.
+             order = trade.select_order(trade.entry_side, is_open=True)
+-            if self._try_close_open_order(order, trade, current_time, row):
++            if self._try_close_open_order(order, trade, event_time, row):
+                 self.wallets.update()
+ 
+             # 4. Create exit orders (if any)
+             if trade.has_open_position:
+-                self._check_trade_exit(trade, row, current_time)  # Place exit order if necessary
++                self._check_trade_exit(trade, row, event_time)  # Place exit order if necessary
+ 
+             # 5. Process exit orders.
+             order = trade.select_order(trade.exit_side, is_open=True)
+             if order:
+-                self._process_exit_order(order, trade, current_time, row, pair)
++                self._process_exit_order(order, trade, event_time, row, pair)
+ 
+         if exiting_dir and len(LocalTrade.bt_trades_open_pp[pair]) == 0:
+             return exiting_dir

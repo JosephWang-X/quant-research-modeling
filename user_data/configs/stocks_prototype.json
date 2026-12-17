@@ -1,0 +1,17 @@
+{
+    "max_open_trades": 5,
+    "exchange": {
+        "pair_whitelist": [
+            "AAPL/USD",
+            "MSFT/USD",
+            "NVDA/USD",
+            "AMZN/USD",
+            "GOOGL/USD",
+            "META/USD",
+            "TSLA/USD",
+            "AVGO/USD",
+            "NFLX/USD",
+            "AMD/USD"
+        ]
+    }
+}

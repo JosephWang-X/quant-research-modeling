@@ -1,0 +1,67 @@
+{
+    "$schema": "https://schema.freqtrade.io/schema.json",
+    "max_open_trades": 5,
+    "stake_currency": "USD",
+    "stake_amount": "unlimited",
+    "tradable_balance_ratio": 1.0,
+    "dry_run": true,
+    "dry_run_wallet": 100000,
+    "db_url": "sqlite:///user_data/tradesv3.stocks.dryrun.sqlite",
+    "trading_mode": "spot",
+    "margin_mode": "",
+    "timeframe": "1d",
+    "cancel_open_orders_on_exit": false,
+    "unfilledtimeout": {
+        "entry": 10,
+        "exit": 10,
+        "unit": "minutes"
+    },
+    "entry_pricing": {
+        "price_side": "other",
+        "use_order_book": false,
+        "order_book_top": 1,
+        "price_last_balance": 0.0,
+        "check_depth_of_market": {
+            "enabled": false,
+            "bids_to_ask_delta": 1
+        }
+    },
+    "exit_pricing": {
+        "price_side": "other",
+        "use_order_book": false,
+        "order_book_top": 1
+    },
+    "order_types": {
+        "entry": "market",
+        "exit": "market",
+        "stoploss": "market",
+        "stoploss_on_exchange": false,
+        "emergency_exit": "market"
+    },
+    "use_exit_signal": true,
+    "exit_profit_only": false,
+    "ignore_roi_if_entry_signal": false,
+    "research_cost_model": true,
+    "research_fee_pct": 0.0005,
+    "research_fee_min": 0.20,
+    "research_slippage_bps": 5.0,
+    "research_share_step": 1.0,
+    "exchange": {
+        "name": "alpacastocks",
+        "key": "",
+        "secret": "",
+        "data_feed": "iex",
+        "adjustment": "split",
+        "pair_whitelist": [],
+        "pair_blacklist": []
+    },
+    "pairlists": [
+        {
+            "method": "StaticPairList"
+        }
+    ],
+    "initial_state": "stopped",
+    "internals": {
+        "process_throttle_secs": 5
+    }
+}

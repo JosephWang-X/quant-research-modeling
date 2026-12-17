@@ -1,0 +1,48 @@
+# 外部固定源码，不进入主仓库历史
+vendor/
+.venv/
+
+# 行情与回测输出
+user_data/data/
+user_data/backtest_results/
+user_data/logs/
+
+# 数据库
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# 本机配置、密钥与合并配置
+user_data/configs/*.local.json
+*.local.json
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# pytest 临时目录（本机沙箱限制时改用项目内 basetemp，不应入库）
+.pytest_cache/
+.pytest_tmp/
+/pytest-of-*/
+
+# Freqtrade 误写到仓库根目录时的临时结果
+/*.zip
+/*.meta.json
+.last_result.json
+
+# 说明：reports/ 下的脱敏审计小样与报告哈希需要入库，不做整目录忽略
+
+# 独立审计/临时草稿
+user_data/audit_*/
+
+# 本地认证材料与缓存
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+credentials.json
+secrets.json

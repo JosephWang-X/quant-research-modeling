@@ -1,0 +1,8 @@
+{
+    "max_open_trades": 1,
+    "exchange": {
+        "pair_whitelist": [
+            "SPY/USD"
+        ]
+    }
+}

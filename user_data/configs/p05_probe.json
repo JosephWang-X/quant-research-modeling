@@ -1,0 +1,15 @@
+{
+    "max_open_trades": 5,
+    "stake_amount": "unlimited",
+    "research_entry_sort": true,
+    "exchange": {
+        "pair_whitelist": [
+            "A/USD",
+            "B/USD",
+            "C/USD",
+            "D/USD",
+            "E/USD",
+            "F/USD"
+        ]
+    }
+}
