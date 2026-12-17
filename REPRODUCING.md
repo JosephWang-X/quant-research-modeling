@@ -17,7 +17,7 @@ python -m pip install -r requirements-research.txt
 python -m pytest tests/ -q
 ```
 
-原研究环境采用 Windows，部分原生回归调用 `freqtrade.exe`，因此完整回归以 Windows 为验证平台。普通研究引擎和合成行情示例使用跨平台 Python 代码。TA-Lib 及上游依赖的安装要求以固定版本的说明为准。
+原研究环境采用 Windows，部分原生回归调用 `freqtrade.exe`，因此完整回归以 Windows 为验证平台。Windows 上建议使用较短的仓库路径（例如 C:/dev/quant-research-modeling），避免原生测试的多层输出目录触及系统路径长度限制。普通研究引擎和合成行情示例使用跨平台 Python 代码。TA-Lib 及上游依赖的安装要求以固定版本的说明为准。
 
 ## 3. 自行准备真实行情
 
